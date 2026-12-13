@@ -1,0 +1,44 @@
+CREATE TABLE IF NOT EXISTS analysts (
+	id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	full_name VARCHAR(100) NOT NULL,
+	email VARCHAR(255) NOT NULL UNIQUE,
+	active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE IF NOT EXISTS incidents (
+	id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+	title VARCHAR(120) NOT NULL,
+	description TEXT NOT NULL,
+	category VARCHAR(50) NOT NULL,
+	source_ip INET,
+
+	status VARCHAR(20) NOT NULL DEFAULT 'open'
+		CHECK (status IN ('open', 'investigatig', 'resolved')),
+	
+	impact SMALLINT CHECK (impact BETWEEN 1 AND 5),
+	likelihood SMALLINT CHECK (likelihood BETWEEN 1 AND 5),
+
+	severity VARCHAR(20)
+		CHECK (SEVERITY IN ('Low', 'Medium', 'High', 'Critical')),
+
+	analyst_id BIGINT REFERENCES analysts(id)
+		ON DELETE SET NULL,
+
+	false_positive BOOLEAN NOT NULL DEFAULT FALSE,
+
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	resolved_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS incident_events (
+	id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+	incident_id BIGINT NOT NULL REFERENCES incidents(id)
+		ON DELETE CASCADE,
+
+	event_type VARCHAR(50) NOT NULL,
+	notes TEXT,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
