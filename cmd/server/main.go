@@ -8,6 +8,7 @@ import (
 	l "log"
 	"net"
 	ht "net/http"
+	"strconv"
 	s "strings"
 	"time"
 	t "time"
@@ -15,6 +16,19 @@ import (
 	g1 "github.com/jackc/pgx/v5/pgxpool"
 	g2 "github.com/joho/godotenv"
 )
+
+type SeverityReq struct {
+	Impact     int `json:"impact"`
+	Likelihood int `json:"likelihood"`
+}
+
+type SeverityRes struct {
+	IncidentID int64  `json:"incident_id"`
+	Impact     int    `json:"impact"`
+	Likelihood int    `json:"likelihood"`
+	RiskScore  int    `json:"risk_score"`
+	Severity   string `json:"severity"`
+}
 
 type CreateIncReq struct {
 	Title       string `json:"title"`
@@ -59,6 +73,11 @@ func main() {
 
 	mux.HandleFunc("POST /api/incidents", createInc(db))
 
+	mux.HandleFunc(
+		"PATCH /api/incidents/{id}/severity",
+		assessSev(db),
+	)
+
 	mux.Handle("/", ht.FileServer(ht.Dir("Web")))
 
 	l.Println("Minisoc is running at http://127.0.0.1:8080")
@@ -74,6 +93,7 @@ func createInc(db *g1.Pool) ht.HandlerFunc {
 		decoder := j.NewDecoder(
 			ht.MaxBytesReader(w, r.Body, 1<<20),
 		)
+
 		decoder.DisallowUnknownFields()
 
 		if err := decoder.Decode(&input); err != nil {
@@ -156,5 +176,131 @@ func createInc(db *g1.Pool) ht.HandlerFunc {
 		w.Header().Set("Location", f.Sprintf("/api/incidents/%d", result.ID))
 		w.WriteHeader(ht.StatusCreated)
 		j.NewEncoder(w).Encode(result)
+	}
+}
+
+func calculateSev(impact, likelihood int) string {
+	score := impact * likelihood
+
+	switch {
+	case score <= 4:
+		return "Low"
+	case score <= 9:
+		return "Medium"
+	case score <= 16:
+		return "High"
+	default:
+		return "Critical"
+	}
+}
+
+func assessSev(db *g1.Pool) ht.HandlerFunc {
+	return func(w ht.ResponseWriter, r *ht.Request) {
+		defer r.Body.Close()
+
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			ht.Error(w, "Invalid incident ID", ht.StatusBadRequest)
+			return
+		}
+
+		var input SeverityReq
+
+		decoder := j.NewDecoder(
+			ht.MaxBytesReader(w, r.Body, 1<<20),
+		)
+
+		decoder.DisallowUnknownFields()
+
+		if err := decoder.Decode(&input); err != nil {
+			ht.Error(w, "Invalid JSON request", ht.StatusBadRequest)
+			return
+		}
+
+		if err := decoder.Decode(&struct{}{}); err != io.EOF {
+			ht.Error(w, "Expected one JSON object", ht.StatusBadRequest)
+			return
+		}
+
+		if input.Impact < 1 || input.Impact > 5 ||
+			input.Likelihood < 1 || input.Likelihood > 5 {
+			ht.Error(w, "Impact and Likelihood must be 1-5",
+				ht.StatusBadRequest)
+			return
+		}
+
+		score := input.Impact * input.Likelihood
+		severity := calculateSev(
+			input.Impact,
+			input.Likelihood,
+		)
+
+		ctx, cancel := c.WithTimeout(r.Context(), 5*t.Second)
+		defer cancel()
+
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			l.Printf("Begin transaction: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+		defer tx.Rollback(ctx)
+
+		tag, err := tx.Exec(ctx, `
+		UPDATE incidents
+		SET impact = $1,
+			likelihood = $2,
+			severity = $3,
+			updated_at = NOW()
+		WHERE id = $4
+		`, input.Impact, input.Likelihood, severity, id)
+
+		if err != nil {
+			l.Printf("Update incident: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		if tag.RowsAffected() == 0 {
+			ht.Error(w, "Incident not Found", ht.StatusNotFound)
+			return
+		}
+
+		notes := f.Sprintf(
+			"Impact: %d, Likelihood: %d, Score: %d, Severity: %s",
+			input.Impact, input.Likelihood, score, severity,
+		)
+
+		_, err = tx.Exec(ctx, `
+			INSERT INTO incident_events
+				(incident_id, event_type, notes)
+			VALUES ($1, 'Severity_assessed', $2)
+			`, id, notes)
+
+		if err != nil {
+			l.Printf("Insert severity event: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		if err := tx.Commit(ctx); err != nil {
+			l.Printf("Commit severity assessment: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		result := SeverityRes{
+			IncidentID: id,
+			Impact:     input.Impact,
+			Likelihood: input.Likelihood,
+			RiskScore:  score,
+			Severity:   severity,
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(ht.StatusOK)
+		if err := j.NewEncoder(w).Encode(result); err != nil {
+			l.Printf("Encode severity response: %v", err)
+		}
 	}
 }
