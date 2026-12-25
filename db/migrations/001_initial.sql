@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS incidents (
 	source_ip INET,
 
 	status VARCHAR(20) NOT NULL DEFAULT 'open'
-		CHECK (status IN ('open', 'investigatig', 'resolved')),
+		CHECK (status IN ('open', 'investigating', 'resolved')),
 	
 	impact SMALLINT CHECK (impact BETWEEN 1 AND 5),
 	likelihood SMALLINT CHECK (likelihood BETWEEN 1 AND 5),

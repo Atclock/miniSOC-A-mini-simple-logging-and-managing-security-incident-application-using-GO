@@ -53,6 +53,16 @@ type AssignRes struct {
 	Message    string `jsong:"message"`
 }
 
+type StatusReq struct {
+	Status string `json:"status"`
+}
+
+type StatusRes struct {
+	IncidentID int64  `json:"incident_id"`
+	Status     string `json:"status"`
+	Message    string `json:"message"`
+}
+
 func main() {
 	if err := g2.Load(); err != nil {
 		l.Fatal("Could not load .env: ", err)
@@ -91,6 +101,11 @@ func main() {
 	mux.HandleFunc(
 		"PATCH /api/incidents/{id}/assign",
 		assignAnalyst(db),
+	)
+
+	mux.HandleFunc(
+		"PATCH /api/incidents/{id}/status",
+		changeIncStatus(db),
 	)
 
 	mux.Handle("/", ht.FileServer(ht.Dir("Web")))
@@ -430,5 +445,104 @@ func assignAnalyst(db *g1.Pool) ht.HandlerFunc {
 		w.WriteHeader(ht.StatusOK)
 		j.NewEncoder(w).Encode(result)
 	}
+}
 
+func changeIncStatus(db *g1.Pool) ht.HandlerFunc {
+	return func(w ht.ResponseWriter, r *ht.Request) {
+		defer r.Body.Close()
+
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			ht.Error(w, "Invalid incident ID", ht.StatusBadRequest)
+			return
+		}
+
+		var input StatusReq
+
+		decoder := j.NewDecoder(
+			ht.MaxBytesReader(w, r.Body, 1<<20),
+		)
+		decoder.DisallowUnknownFields()
+
+		if err := decoder.Decode(&input); err != nil {
+			ht.Error(w, "Invalid JSON request", ht.StatusBadRequest)
+			return
+		}
+
+		if err := decoder.Decode(&struct{}{}); err != io.EOF {
+			ht.Error(w, "Expected one JSON object", ht.StatusBadRequest)
+			return
+		}
+
+		input.Status = s.ToLower(s.TrimSpace(input.Status))
+
+		switch input.Status {
+		case "open", "investigating", "resolved":
+			// Valid status.
+		default:
+			ht.Error(w, "Invalid incident status", ht.StatusBadRequest)
+			return
+		}
+
+		ctx, cancel := c.WithTimeout(r.Context(), 5*t.Second)
+		defer cancel()
+
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			l.Printf("Begin status transaction: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+		defer tx.Rollback(ctx)
+
+		tag, err := tx.Exec(ctx, `
+            UPDATE incidents
+			SET status = $1::text,
+                updated_at = NOW(),
+                resolved_at = CASE
+					WHEN $1::text = 'resolved' THEN NOW()
+                    ELSE NULL
+                END
+            WHERE id = $2
+        `, input.Status, id)
+
+		if err != nil {
+			l.Printf("Update incident status: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		if tag.RowsAffected() == 0 {
+			ht.Error(w, "Incident not found", ht.StatusNotFound)
+			return
+		}
+
+		_, err = tx.Exec(ctx, `
+            INSERT INTO incident_events
+                (incident_id, event_type, notes)
+            VALUES ($1, 'status_changed', $2)
+        `, id, "Status changed to "+input.Status)
+
+		if err != nil {
+			l.Printf("Insert status event: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		if err := tx.Commit(ctx); err != nil {
+			l.Printf("Commit status transaction: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		result := StatusRes{
+			IncidentID: id,
+			Status:     input.Status,
+			Message:    "Incident status updated",
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(ht.StatusOK)
+		j.NewEncoder(w).Encode(result)
+	}
 }
