@@ -63,6 +63,12 @@ type StatusRes struct {
 	Message    string `json:"message"`
 }
 
+type ReportRes struct {
+	TotalIncidents int64            `json:"total_incidents"`
+	ByStatus       map[string]int64 `json:"by_status"`
+	BySeverity     map[string]int64 `json:"by_severity"`
+}
+
 func main() {
 	if err := g2.Load(); err != nil {
 		l.Fatal("Could not load .env: ", err)
@@ -106,6 +112,11 @@ func main() {
 	mux.HandleFunc(
 		"PATCH /api/incidents/{id}/status",
 		changeIncStatus(db),
+	)
+
+	mux.HandleFunc(
+		"GET /api/reports/summary",
+		reportSummary(db),
 	)
 
 	mux.Handle("/", ht.FileServer(ht.Dir("Web")))
@@ -544,5 +555,99 @@ func changeIncStatus(db *g1.Pool) ht.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(ht.StatusOK)
 		j.NewEncoder(w).Encode(result)
+	}
+}
+
+func readCounts(
+	ctx c.Context,
+	db *g1.Pool,
+	query string,
+	counts map[string]int64,
+) error {
+	rows, err := db.Query(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var category string
+		var count int64
+
+		if err := rows.Scan(&category, &count); err != nil {
+			return err
+		}
+
+		counts[category] = count
+	}
+
+	return rows.Err()
+}
+
+func reportSummary(db *g1.Pool) ht.HandlerFunc {
+	return func(w ht.ResponseWriter, r *ht.Request) {
+		ctx, cancel := c.WithTimeout(r.Context(), 5*t.Second)
+		defer cancel()
+
+		report := ReportRes{
+			ByStatus: map[string]int64{
+				"open":          0,
+				"investigating": 0,
+				"resolved":      0,
+			},
+			BySeverity: map[string]int64{
+				"Low":        0,
+				"Medium":     0,
+				"High":       0,
+				"Critical":   0,
+				"Unassessed": 0,
+			},
+		}
+
+		// 1. Count all incidents.
+		err := db.QueryRow(ctx, `
+            SELECT COUNT(*)
+            FROM incidents
+        `).Scan(&report.TotalIncidents)
+
+		if err != nil {
+			l.Printf("Count incidents: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		// 2. Count incidents by status.
+		err = readCounts(ctx, db, `
+            SELECT status, COUNT(*)
+            FROM incidents
+            GROUP BY status
+        `, report.ByStatus)
+
+		if err != nil {
+			l.Printf("Count by status: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		// 3. Count incidents by severity.
+		err = readCounts(ctx, db, `
+            SELECT COALESCE(severity, 'Unassessed'), COUNT(*)
+            FROM incidents
+            GROUP BY COALESCE(severity, 'Unassessed')
+        `, report.BySeverity)
+
+		if err != nil {
+			l.Printf("Count by severity: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		// 4. Return the report.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(ht.StatusOK)
+
+		if err := j.NewEncoder(w).Encode(report); err != nil {
+			l.Printf("Encode report: %v", err)
+		}
 	}
 }
