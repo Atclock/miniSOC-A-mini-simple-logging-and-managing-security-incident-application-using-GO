@@ -43,6 +43,16 @@ type CreateIncRes struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type AssignReq struct {
+	AnalystID int64 `json:"analyst_id"`
+}
+
+type AssignRes struct {
+	IncidentID int64  `json:"incident_id"`
+	AnalystID  int64  `json:"analyst_id"`
+	Message    string `jsong:"message"`
+}
+
 func main() {
 	if err := g2.Load(); err != nil {
 		l.Fatal("Could not load .env: ", err)
@@ -76,6 +86,11 @@ func main() {
 	mux.HandleFunc(
 		"PATCH /api/incidents/{id}/severity",
 		assessSev(db),
+	)
+
+	mux.HandleFunc(
+		"PATCH /api/incidents/{id}/assign",
+		assignAnalyst(db),
 	)
 
 	mux.Handle("/", ht.FileServer(ht.Dir("Web")))
@@ -303,4 +318,117 @@ func assessSev(db *g1.Pool) ht.HandlerFunc {
 			l.Printf("Encode severity response: %v", err)
 		}
 	}
+}
+
+func assignAnalyst(db *g1.Pool) ht.HandlerFunc {
+	return func(w ht.ResponseWriter, r *ht.Request) {
+		defer r.Body.Close()
+
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			ht.Error(w, "Invalid incident ID", ht.StatusBadRequest)
+			return
+		}
+
+		var input AssignReq
+
+		decoder := j.NewDecoder(
+			ht.MaxBytesReader(w, r.Body, 1<<20),
+		)
+		decoder.DisallowUnknownFields()
+
+		if err := decoder.Decode(&input); err != nil {
+			ht.Error(w, "Invalid JSON request", ht.StatusBadRequest)
+			return
+		}
+
+		if err := decoder.Decode(&struct{}{}); err != io.EOF {
+			ht.Error(w, "Expected one JSON object", ht.StatusBadRequest)
+			return
+		}
+
+		if input.AnalystID <= 0 {
+			ht.Error(w, "Invalid analyst ID", ht.StatusBadRequest)
+			return
+		}
+
+		ctx, cancel := c.WithTimeout(r.Context(), 5*t.Second)
+		defer cancel()
+
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			l.Printf("Begin assignment: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+		defer tx.Rollback(ctx)
+
+		var available bool
+
+		err = tx.QueryRow(ctx, `
+            SELECT EXISTS (
+                SELECT 1 FROM analysts
+                WHERE id = $1 AND active = TRUE
+            )
+        `, input.AnalystID).Scan(&available)
+
+		if err != nil {
+			l.Printf("Check analyst: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		if !available {
+			ht.Error(w, "Analyst not found or inactive",
+				ht.StatusNotFound)
+			return
+		}
+
+		tag, err := tx.Exec(ctx, `
+            UPDATE incidents
+            SET analyst_id = $1,
+                updated_at = NOW()
+            WHERE id = $2
+        `, input.AnalystID, id)
+
+		if err != nil {
+			l.Printf("Assign analyst: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		if tag.RowsAffected() == 0 {
+			ht.Error(w, "Incident not found", ht.StatusNotFound)
+			return
+		}
+
+		_, err = tx.Exec(ctx, `
+            INSERT INTO incident_events
+                (incident_id, event_type, notes)
+            VALUES ($1, 'analyst_assigned', $2)
+        `, id, f.Sprintf("Assigned to analyst %d", input.AnalystID))
+
+		if err != nil {
+			l.Printf("Record assignment: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		if err := tx.Commit(ctx); err != nil {
+			l.Printf("Commit assignment: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
+
+		result := AssignRes{
+			IncidentID: id,
+			AnalystID:  input.AnalystID,
+			Message:    "Analyst assigned successfully",
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(ht.StatusOK)
+		j.NewEncoder(w).Encode(result)
+	}
+
 }
