@@ -50,7 +50,7 @@ type AssignReq struct {
 type AssignRes struct {
 	IncidentID int64  `json:"incident_id"`
 	AnalystID  int64  `json:"analyst_id"`
-	Message    string `jsong:"message"`
+	Message    string `json:"message"`
 }
 
 type StatusReq struct {
