@@ -1,4 +1,4 @@
-// MiniSOC frontend — uses the existing Go API plus three read-only routes.
+// MiniSOC frontend — uses the existing Go API. No backend changes required.
 const $ = (id) => document.getElementById(id);
 let incidents = [];
 let selectedId = null;
@@ -30,7 +30,7 @@ function showView(viewId) {
 }
 
 async function loadReport() {
-  feedback("message", "Loading...");
+  feedback("message", "Loading report...");
   try {
     const data = await api("/api/reports/summary");
     $("total").textContent = data.total_incidents;
@@ -46,7 +46,7 @@ async function loadReport() {
   }
 }
 
-// Build table cells with textContent, never HTML strings from incident data.
+// Use textContent for all incident data — don't parse user input as HTML.
 function addCell(row, value) {
   const td = document.createElement("td");
   td.textContent = value;
@@ -116,6 +116,51 @@ function displaySelected(item) {
   $("likelihood").value = item.likelihood ? String(item.likelihood) : "";
   $("new-status").value = item.status;
   $("analyst").value = item.analyst_id ? String(item.analyst_id) : "";
+  updateRiskPreview();
+  updateAnalystPreview();
+  updateStatusPreview();
+}
+
+function severityFor(score) {
+  if (score <= 4) return "Low";
+  if (score <= 9) return "Medium";
+  if (score <= 16) return "High";
+  return "Critical";
+}
+
+function updateRiskPreview() {
+  const impact = Number($("impact").value);
+  const likelihood = Number($("likelihood").value);
+  if (!impact || !likelihood) {
+    $("risk-preview").textContent = "Choose both values to preview the risk score.";
+    return;
+  }
+  const score = impact * likelihood;
+  $("risk-preview").textContent = `Risk score: ${score}/25 · ${severityFor(score)} severity`;
+}
+
+function updateAnalystPreview() {
+  const select = $("analyst");
+  const item = incidents.find((incident) => incident.id === selectedId);
+  if (!select.value) {
+    $("analyst-preview").textContent = "Choose an analyst to assign this incident.";
+  } else if (item && String(item.analyst_id) === select.value) {
+    $("analyst-preview").textContent = `Currently assigned to ${item.analyst_name}.`;
+  } else {
+    $("analyst-preview").textContent = `Selected: ${select.selectedOptions[0]?.textContent || "Analyst"}`;
+  }
+}
+
+function updateStatusPreview() {
+  const item = incidents.find((incident) => incident.id === selectedId);
+  const next = $("new-status").value;
+  if (!item) {
+    $("status-preview").textContent = "Choose the next incident status.";
+  } else if (item.status === next) {
+    $("status-preview").textContent = `Current status: ${next}. No change selected.`;
+  } else {
+    $("status-preview").textContent = `Change: ${item.status} → ${next}`;
+  }
 }
 
 async function selectIncident(id) {
@@ -133,7 +178,7 @@ async function loadIncidents() {
   try {
     incidents = await api("/api/incidents");
     renderIncidents();
-    feedback("list-message", `Showing up to ${incidents.length} most recent incidents.`);
+    feedback("list-message", `Showing ${incidents.length} most recent incidents (maximum 200).`);
     const selected = incidents.find((incident) => incident.id === selectedId);
     if (selected) displaySelected(selected);
     else { selectedId = null; $("incident-detail").hidden = true; }
@@ -152,9 +197,44 @@ async function loadAnalysts() {
     }
     const item = incidents.find((incident) => incident.id === selectedId);
     if (item) select.value = item.analyst_id ? String(item.analyst_id) : "";
+    updateAnalystPreview();
   } catch (error) {
     feedback("list-message", `Could not load analysts: ${error.message}`, true);
   }
+}
+
+const eventTitles = {
+  created: "Incident registered",
+  severity_assessed: "Severity assessed",
+  analyst_assigned: "Analyst assigned",
+  status_changed: "Status changed"
+};
+
+function makeEventRow(event) {
+  const row = document.createElement("li");
+  const marker = document.createElement("span");
+  marker.className = "event-marker";
+  marker.setAttribute("aria-hidden", "true");
+
+  const body = document.createElement("div");
+  body.className = "event-body";
+  const title = document.createElement("span");
+  title.className = "event-title";
+  const code = String(event.event_type || "").toLowerCase();
+  title.textContent = eventTitles[code] || code.replaceAll("_", " ") || "Activity recorded";
+
+  const notes = document.createElement("p");
+  notes.className = "event-notes";
+  notes.textContent = event.notes || "No additional notes.";
+
+  const time = document.createElement("time");
+  time.className = "event-time";
+  time.dateTime = event.created_at;
+  time.textContent = new Date(event.created_at).toLocaleString();
+
+  body.append(title, notes, time);
+  row.append(marker, body);
+  return row;
 }
 
 async function loadEvents(id) {
@@ -164,22 +244,17 @@ async function loadEvents(id) {
   list.replaceChildren(placeholder);
   try {
     const events = await api(`/api/incidents/${id}/events`);
-    if (selectedId !== id) return; // user selected another incident
+    if (selectedId !== id) return;
     list.replaceChildren();
     if (!events.length) {
       const empty = document.createElement("li");
-      empty.textContent = "No events recorded.";
+      empty.textContent = "No events recorded for this incident.";
       list.appendChild(empty);
+      return;
     }
-    for (const event of events) {
-      const li = document.createElement("li");
-      li.textContent = `${event.event_type}: ${event.notes || ""} `;
-      const time = document.createElement("small");
-      time.textContent = `(${new Date(event.created_at).toLocaleString()})`;
-      li.appendChild(time);
-      list.appendChild(li);
-    }
+    for (const event of events) list.appendChild(makeEventRow(event));
   } catch (error) {
+    if (selectedId !== id) return;
     list.replaceChildren();
     const li = document.createElement("li");
     li.textContent = `History unavailable: ${error.message}`;
@@ -194,16 +269,17 @@ async function refreshManage() {
 
 async function patchSelected(path, payload, button) {
   if (selectedId === null) return;
+  const id = selectedId;
   button.disabled = true;
-  feedback("action-message", "Saving...");
+  feedback("action-message", "Saving changes...");
   try {
-    await api(`/api/incidents/${selectedId}/${path}`, {
+    await api(`/api/incidents/${id}/${path}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
     await Promise.all([loadIncidents(), loadReport()]);
-    await loadEvents(selectedId);
+    if (selectedId === id) await loadEvents(id);
     feedback("action-message", "Changes saved successfully.");
   } catch (error) {
     feedback("action-message", `Could not save: ${error.message}`, true);
@@ -212,7 +288,6 @@ async function patchSelected(path, payload, button) {
   }
 }
 
-// Navigation and dashboard
 for (const button of document.querySelectorAll(".nav-button")) {
   button.addEventListener("click", () => showView(button.dataset.view));
 }
@@ -220,19 +295,23 @@ $("refresh").addEventListener("click", loadReport);
 $("refresh-incidents").addEventListener("click", refreshManage);
 $("search").addEventListener("input", renderIncidents);
 $("status-filter").addEventListener("change", renderIncidents);
+$("impact").addEventListener("change", updateRiskPreview);
+$("likelihood").addEventListener("change", updateRiskPreview);
+$("analyst").addEventListener("change", updateAnalystPreview);
+$("new-status").addEventListener("change", updateStatusPreview);
 
-// Operation 1: create an incident
+// Register incident (Operation 1)
 $("incident-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = event.currentTarget.querySelector('button[type="submit"]');
   const payload = {
     title: $("title").value.trim(),
     description: $("description").value.trim(),
-    category: $("category").value.trim(),
+    category: $("category").value,
     source_ip: $("source-ip").value.trim()
   };
   button.disabled = true;
-  feedback("incident-message", "Registering...");
+  feedback("incident-message", "Registering incident...");
   try {
     const result = await api("/api/incidents", {
       method: "POST",
@@ -249,7 +328,7 @@ $("incident-form").addEventListener("submit", async (event) => {
   }
 });
 
-// Operations 2, 3, 4
+// Assess severity (Operation 2)
 $("severity-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   await patchSelected("severity", {
@@ -257,17 +336,25 @@ $("severity-form").addEventListener("submit", async (event) => {
     likelihood: Number($("likelihood").value)
   }, event.currentTarget.querySelector("button"));
 });
+
+// Assign analyst (Operation 3)
 $("assign-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   await patchSelected("assign", {
     analyst_id: Number($("analyst").value)
   }, event.currentTarget.querySelector("button"));
 });
+
+// Change status (Operation 4); avoid unnecessary duplicate status events.
 $("status-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  await patchSelected("status", {
-    status: $("new-status").value
-  }, event.currentTarget.querySelector("button"));
+  const item = incidents.find((incident) => incident.id === selectedId);
+  const status = $("new-status").value;
+  if (item && item.status === status) {
+    feedback("action-message", "The incident already has that status. No changes made.");
+    return;
+  }
+  await patchSelected("status", { status }, event.currentTarget.querySelector("button"));
 });
 
 loadReport();

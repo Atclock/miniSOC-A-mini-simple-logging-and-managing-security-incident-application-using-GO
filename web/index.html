@@ -26,13 +26,13 @@
           <p>Security incident overview</p>
         </header>
         <div class="metrics">
-          <div class="metric"><span>Total Incidents</span><strong id="total">--</strong></div>
+          <div class="metric"><span>Total incidents</span><strong id="total">--</strong></div>
           <div class="metric"><span>Open</span><strong id="open">--</strong></div>
           <div class="metric"><span>Investigating</span><strong id="investigating">--</strong></div>
           <div class="metric"><span>Resolved</span><strong id="resolved">--</strong></div>
         </div>
         <section class="card">
-          <h3>Severity Distribution</h3>
+          <h3>Severity distribution</h3>
           <div class="summary-row"><span>Low</span><strong id="low">--</strong></div>
           <div class="summary-row"><span>Medium</span><strong id="medium">--</strong></div>
           <div class="summary-row"><span>High</span><strong id="high">--</strong></div>
@@ -40,48 +40,59 @@
           <div class="summary-row"><span>Unassessed</span><strong id="unassessed">--</strong></div>
         </section>
         <div class="toolbar">
-          <button type="button" class="primary-button" id="refresh">Refresh Dashboard</button>
+          <button type="button" class="primary-button" id="refresh">Refresh dashboard</button>
           <p id="message" class="feedback" role="status"></p>
         </div>
       </section>
 
       <section class="view" id="register-view" hidden>
         <header class="page-header">
-          <h2>Register Incident</h2>
-          <p>Create a security incident record</p>
+          <h2>Register incident</h2>
+          <p>Record a security incident in MiniSOC</p>
         </header>
-        <div class="card">
+        <section class="card form-card">
           <form id="incident-form">
             <div class="field">
               <label for="title">Title</label>
-              <input type="text" id="title" maxlength="120" required>
+              <input type="text" id="title" maxlength="120" placeholder="Example: Failed login attempts" required>
             </div>
             <div class="field">
               <label for="description">Description</label>
-              <textarea id="description" rows="4" required></textarea>
+              <textarea id="description" rows="4" placeholder="Describe what happened and what was observed" required></textarea>
             </div>
             <div class="field">
               <label for="category">Category</label>
-              <input type="text" id="category" maxlength="50" required>
+              <select id="category" required>
+                <option value="" selected disabled>Select a category</option>
+                <option value="Unauthorized Access">Unauthorized Access</option>
+                <option value="Malware">Malware</option>
+                <option value="Phishing">Phishing</option>
+                <option value="Network Security">Network Security</option>
+                <option value="Data Leak">Data Leak</option>
+                <option value="Suspicious Activity">Suspicious Activity</option>
+                <option value="Policy Violation">Policy Violation</option>
+                <option value="Other">Other</option>
+              </select>
+              <small class="hint">Choose the category that best describes the incident.</small>
             </div>
             <div class="field">
-              <label for="source-ip">Source IP (optional)</label>
-              <input type="text" id="source-ip" placeholder="192.0.2.15">
+              <label for="source-ip">Source IP <span class="label-optional">(optional)</span></label>
+              <input type="text" id="source-ip" placeholder="192.0.2.15" spellcheck="false">
             </div>
             <div class="toolbar">
-              <button type="submit" class="primary-button">Register Incident</button>
+              <button type="submit" class="primary-button">Register incident</button>
               <p id="incident-message" class="feedback" role="status"></p>
             </div>
           </form>
-        </div>
+        </section>
       </section>
 
       <section class="view" id="manage-view" hidden>
         <header class="page-header">
-          <h2>Manage Incidents</h2>
-          <p>Review, assess, assign, and resolve incidents</p>
+          <h2>Manage incidents</h2>
+          <p>Review incidents, perform assessments, and track changes</p>
         </header>
-        <div class="card">
+        <section class="card">
           <div class="table-toolbar">
             <div class="field">
               <label for="search">Search incidents</label>
@@ -96,7 +107,7 @@
                 <option value="resolved">Resolved</option>
               </select>
             </div>
-            <button type="button" class="secondary-button" id="refresh-incidents">Refresh</button>
+            <button type="button" class="secondary-button" id="refresh-incidents">Refresh list</button>
           </div>
           <div class="table-scroll">
             <table>
@@ -105,42 +116,92 @@
             </table>
           </div>
           <p id="list-message" class="feedback" role="status"></p>
-        </div>
+        </section>
 
-        <div class="card" id="incident-detail" hidden>
-          <h3 id="selected-heading">Selected Incident</h3>
-          <p id="selected-description" class="muted"></p>
-          <div class="details" id="selected-meta"></div>
+        <section id="incident-detail" hidden>
+          <div class="card selected-card">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">Selected record</p>
+                <h3 id="selected-heading">Incident details</h3>
+              </div>
+            </div>
+            <p id="selected-description" class="muted description"></p>
+            <div class="details" id="selected-meta"></div>
+          </div>
+
+          <div class="section-heading actions-heading">
+            <div>
+              <h3>Incident actions</h3>
+              <p class="muted">Update the selected incident using the controls below.</p>
+            </div>
+          </div>
           <div class="action-grid">
-            <form id="severity-form" class="action-box">
-              <h3>Assess Severity</h3>
-              <label for="impact">Impact (1–5)</label>
-              <select id="impact" required><option value="">Choose</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
-              <label for="likelihood">Likelihood (1–5)</label>
-              <select id="likelihood" required><option value="">Choose</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
-              <button class="primary-button" type="submit">Save Severity</button>
+            <form id="severity-form" class="action-card">
+              <div class="action-card-heading">
+                <h4>Assess severity</h4>
+                <p>Score the impact and likelihood.</p>
+              </div>
+              <div class="field">
+                <label for="impact">Impact</label>
+                <select id="impact" required>
+                  <option value="">Select (1–5)</option>
+                  <option value="1">1 — Very low</option><option value="2">2 — Low</option><option value="3">3 — Moderate</option><option value="4">4 — High</option><option value="5">5 — Very high</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="likelihood">Likelihood</label>
+                <select id="likelihood" required>
+                  <option value="">Select (1–5)</option>
+                  <option value="1">1 — Very low</option><option value="2">2 — Low</option><option value="3">3 — Moderate</option><option value="4">4 — High</option><option value="5">5 — Very high</option>
+                </select>
+              </div>
+              <p id="risk-preview" class="inline-preview" aria-live="polite">Choose both values to preview the risk score.</p>
+              <button class="primary-button" type="submit">Save assessment</button>
             </form>
-            <form id="assign-form" class="action-box">
-              <h3>Assign Analyst</h3>
-              <label for="analyst">Active Analyst</label>
-              <select id="analyst" required><option value="">Loading...</option></select>
-              <button class="primary-button" type="submit">Assign</button>
+
+            <form id="assign-form" class="action-card">
+              <div class="action-card-heading">
+                <h4>Assign analyst</h4>
+                <p>Select an active security analyst.</p>
+              </div>
+              <div class="field">
+                <label for="analyst">Analyst</label>
+                <select id="analyst" required><option value="">Loading analysts...</option></select>
+              </div>
+              <p class="inline-preview" id="analyst-preview">Choose an analyst to assign this incident.</p>
+              <button class="primary-button" type="submit">Save assignment</button>
             </form>
-            <form id="status-form" class="action-box">
-              <h3>Change Status</h3>
-              <label for="new-status">Status</label>
-              <select id="new-status" required>
-                <option value="open">Open</option>
-                <option value="investigating">Investigating</option>
-                <option value="resolved">Resolved</option>
-              </select>
-              <button class="primary-button" type="submit">Update Status</button>
+
+            <form id="status-form" class="action-card">
+              <div class="action-card-heading">
+                <h4>Update status</h4>
+                <p>Track the investigation's progress.</p>
+              </div>
+              <div class="field">
+                <label for="new-status">Incident status</label>
+                <select id="new-status" required>
+                  <option value="open">Open</option>
+                  <option value="investigating">Investigating</option>
+                  <option value="resolved">Resolved</option>
+                </select>
+              </div>
+              <p class="inline-preview" id="status-preview">Choose the next incident status.</p>
+              <button class="primary-button" type="submit">Save status</button>
             </form>
           </div>
-          <p id="action-message" class="feedback" role="status"></p>
-          <h3>Incident History</h3>
-          <ul id="event-list" class="event-list"><li>Select an incident to load history.</li></ul>
-        </div>
+          <p id="action-message" class="feedback action-feedback" role="status"></p>
+
+          <section class="card history-card" aria-labelledby="history-title">
+            <div class="section-heading">
+              <div>
+                <h3 id="history-title">Audit history</h3>
+                <p class="muted">Recorded activity for this incident</p>
+              </div>
+            </div>
+            <ol id="event-list" class="event-list"><li>Loading history...</li></ol>
+          </section>
+        </section>
       </section>
     </main>
   </div>
