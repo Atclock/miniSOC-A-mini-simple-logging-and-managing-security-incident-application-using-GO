@@ -121,6 +121,12 @@ func main() {
 
 	mux.Handle("/", ht.FileServer(ht.Dir("web")))
 
+	mux.HandleFunc("GET /api/incidents", listIncidents(db))
+
+	mux.HandleFunc("GET /api/analysts", listAnalysts(db))
+
+	mux.HandleFunc("GET /api/incidents/{id}/events", listIncidentEvents(db))
+
 	l.Println("Minisoc is running at http://127.0.0.1:8080")
 	l.Fatal(ht.ListenAndServe("127.0.0.1:8080", mux))
 }
@@ -193,6 +199,12 @@ func createInc(db *g1.Pool) ht.HandlerFunc {
 			&result.Status,
 			&result.CreatedAt,
 		)
+
+		if err != nil {
+			l.Printf("Insert incident: %v", err)
+			ht.Error(w, "Database error", ht.StatusInternalServerError)
+			return
+		}
 
 		_, err = tx.Exec(ctx, `
                INSERT INTO incident_events

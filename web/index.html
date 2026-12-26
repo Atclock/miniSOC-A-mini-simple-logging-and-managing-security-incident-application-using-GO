@@ -1,38 +1,148 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MiniSOC Dashboard</title>
-	<link rel="stylesheet" href="/css/style.css">
-    <script src="/js/dashboard.js" defer></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MiniSOC</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script src="/js/dashboard.js" defer></script>
 </head>
 <body>
+  <div class="app">
+    <aside class="sidebar">
+      <h1>MiniSOC</h1>
+      <p>Incident Management</p>
+      <nav aria-label="Main navigation">
+        <button type="button" class="nav-button active" data-view="dashboard-view" aria-pressed="true">Dashboard</button>
+        <button type="button" class="nav-button" data-view="register-view" aria-pressed="false">Register Incident</button>
+        <button type="button" class="nav-button" data-view="manage-view" aria-pressed="false">Manage Incidents</button>
+      </nav>
+    </aside>
 
-    <main>
-        <h1>MiniSOC</h1>
-        <p>Security Incident Management System</p>
+    <main class="content">
+      <section class="view" id="dashboard-view">
+        <header class="page-header">
+          <h2>Dashboard</h2>
+          <p>Security incident overview</p>
+        </header>
+        <div class="metrics">
+          <div class="metric"><span>Total Incidents</span><strong id="total">--</strong></div>
+          <div class="metric"><span>Open</span><strong id="open">--</strong></div>
+          <div class="metric"><span>Investigating</span><strong id="investigating">--</strong></div>
+          <div class="metric"><span>Resolved</span><strong id="resolved">--</strong></div>
+        </div>
+        <section class="card">
+          <h3>Severity Distribution</h3>
+          <div class="summary-row"><span>Low</span><strong id="low">--</strong></div>
+          <div class="summary-row"><span>Medium</span><strong id="medium">--</strong></div>
+          <div class="summary-row"><span>High</span><strong id="high">--</strong></div>
+          <div class="summary-row"><span>Critical</span><strong id="critical">--</strong></div>
+          <div class="summary-row"><span>Unassessed</span><strong id="unassessed">--</strong></div>
+        </section>
+        <div class="toolbar">
+          <button type="button" class="primary-button" id="refresh">Refresh Dashboard</button>
+          <p id="message" class="feedback" role="status"></p>
+        </div>
+      </section>
 
-        <h2>Incident Summary</h2>
+      <section class="view" id="register-view" hidden>
+        <header class="page-header">
+          <h2>Register Incident</h2>
+          <p>Create a security incident record</p>
+        </header>
+        <div class="card">
+          <form id="incident-form">
+            <div class="field">
+              <label for="title">Title</label>
+              <input type="text" id="title" maxlength="120" required>
+            </div>
+            <div class="field">
+              <label for="description">Description</label>
+              <textarea id="description" rows="4" required></textarea>
+            </div>
+            <div class="field">
+              <label for="category">Category</label>
+              <input type="text" id="category" maxlength="50" required>
+            </div>
+            <div class="field">
+              <label for="source-ip">Source IP (optional)</label>
+              <input type="text" id="source-ip" placeholder="192.0.2.15">
+            </div>
+            <div class="toolbar">
+              <button type="submit" class="primary-button">Register Incident</button>
+              <p id="incident-message" class="feedback" role="status"></p>
+            </div>
+          </form>
+        </div>
+      </section>
 
-        <p>Total Incidents: <strong id="total">--</strong></p>
-        <p>Open: <strong id="open">--</strong></p>
-        <p>Investigating: <strong id="investigating">--</strong></p>
-        <p>Resolved: <strong id="resolved">--</strong></p>
+      <section class="view" id="manage-view" hidden>
+        <header class="page-header">
+          <h2>Manage Incidents</h2>
+          <p>Review, assess, assign, and resolve incidents</p>
+        </header>
+        <div class="card">
+          <div class="table-toolbar">
+            <div class="field">
+              <label for="search">Search incidents</label>
+              <input id="search" type="search" placeholder="Title, category, or ID">
+            </div>
+            <div class="field">
+              <label for="status-filter">Status</label>
+              <select id="status-filter">
+                <option value="">All statuses</option>
+                <option value="open">Open</option>
+                <option value="investigating">Investigating</option>
+                <option value="resolved">Resolved</option>
+              </select>
+            </div>
+            <button type="button" class="secondary-button" id="refresh-incidents">Refresh</button>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>ID</th><th>Title</th><th>Status</th><th>Severity</th><th>Analyst</th><th></th></tr></thead>
+              <tbody id="incident-rows"><tr><td colspan="6">Loading incidents...</td></tr></tbody>
+            </table>
+          </div>
+          <p id="list-message" class="feedback" role="status"></p>
+        </div>
 
-        <h2>Severity Distribution</h2>
-
-        <p>Low: <strong id="low">--</strong></p>
-        <p>Medium: <strong id="medium">--</strong></p>
-        <p>High: <strong id="high">--</strong></p>
-        <p>Critical: <strong id="critical">--</strong></p>
-        <p>Unassessed: <strong id="unassessed">--</strong></p>
-
-        <button id="refresh">Refresh Report</button>
-        <p id="message" role="status"></p>
+        <div class="card" id="incident-detail" hidden>
+          <h3 id="selected-heading">Selected Incident</h3>
+          <p id="selected-description" class="muted"></p>
+          <div class="details" id="selected-meta"></div>
+          <div class="action-grid">
+            <form id="severity-form" class="action-box">
+              <h3>Assess Severity</h3>
+              <label for="impact">Impact (1–5)</label>
+              <select id="impact" required><option value="">Choose</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+              <label for="likelihood">Likelihood (1–5)</label>
+              <select id="likelihood" required><option value="">Choose</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+              <button class="primary-button" type="submit">Save Severity</button>
+            </form>
+            <form id="assign-form" class="action-box">
+              <h3>Assign Analyst</h3>
+              <label for="analyst">Active Analyst</label>
+              <select id="analyst" required><option value="">Loading...</option></select>
+              <button class="primary-button" type="submit">Assign</button>
+            </form>
+            <form id="status-form" class="action-box">
+              <h3>Change Status</h3>
+              <label for="new-status">Status</label>
+              <select id="new-status" required>
+                <option value="open">Open</option>
+                <option value="investigating">Investigating</option>
+                <option value="resolved">Resolved</option>
+              </select>
+              <button class="primary-button" type="submit">Update Status</button>
+            </form>
+          </div>
+          <p id="action-message" class="feedback" role="status"></p>
+          <h3>Incident History</h3>
+          <ul id="event-list" class="event-list"><li>Select an incident to load history.</li></ul>
+        </div>
+      </section>
     </main>
-
+  </div>
 </body>
 </html>
-
