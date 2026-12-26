@@ -119,7 +119,7 @@ func main() {
 		reportSummary(db),
 	)
 
-	mux.Handle("/", ht.FileServer(ht.Dir("Web")))
+	mux.Handle("/", ht.FileServer(ht.Dir("web")))
 
 	l.Println("Minisoc is running at http://127.0.0.1:8080")
 	l.Fatal(ht.ListenAndServe("127.0.0.1:8080", mux))

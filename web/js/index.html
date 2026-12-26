@@ -1,0 +1,38 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MiniSOC Dashboard</title>
+	<link rel="stylesheet" href="style.css">
+    <script src="/js/dashboard.js" defer></script>
+</head>
+<body>
+
+    <main>
+        <h1>MiniSOC</h1>
+        <p>Security Incident Management System</p>
+
+        <h2>Incident Summary</h2>
+
+        <p>Total Incidents: <strong id="total">--</strong></p>
+        <p>Open: <strong id="open">--</strong></p>
+        <p>Investigating: <strong id="investigating">--</strong></p>
+        <p>Resolved: <strong id="resolved">--</strong></p>
+
+        <h2>Severity Distribution</h2>
+
+        <p>Low: <strong id="low">--</strong></p>
+        <p>Medium: <strong id="medium">--</strong></p>
+        <p>High: <strong id="high">--</strong></p>
+        <p>Critical: <strong id="critical">--</strong></p>
+        <p>Unassessed: <strong id="unassessed">--</strong></p>
+
+        <button id="refresh">Refresh Report</button>
+        <p id="message" role="status"></p>
+    </main>
+
+</body>
+</html>
+
